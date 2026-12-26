@@ -1,0 +1,24 @@
+name: pdfsurgeon xray
+description: Audit PDFs in CI for fake black-box redactions, hidden %%EOF revisions, invisible prompt injections, and active triggers
+branding:
+  icon: shield
+  color: red
+
+inputs:
+  file:
+    description: PDF file path to audit
+    required: true
+  fail-on:
+    description: Minimum severity to fail on (low, medium, high, critical)
+    default: "high"
+
+runs:
+  using: composite
+  steps:
+    - name: Build and run pdfsurgeon
+      shell: bash
+      run: |
+        set -eu
+        cargo build --release --manifest-path "${{ github.action_path }}/Cargo.toml"
+        BIN="${{ github.action_path }}/target/release/pdfsurgeon"
+        "$BIN" xray --format github --fail-on "${{ inputs.fail-on }}" "${{ inputs.file }}"

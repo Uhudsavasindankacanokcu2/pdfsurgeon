@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 96" fill="none">
+  <rect x="8" y="8" width="80" height="80" rx="18" fill="#0F172A"/>
+  <path d="M28 22H56L68 34V74H28V22Z" stroke="#F8FAFC" stroke-width="3.5" stroke-linejoin="round"/>
+  <path d="M56 22V34H68" stroke="#F8FAFC" stroke-width="3.5" stroke-linejoin="round"/>
+  <rect x="35" y="42" width="24" height="7" rx="1.5" fill="#E11D48"/>
+  <path d="M35 56H59M35 64H49" stroke="#94A3B8" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M21 67L75 29" stroke="#38BDF8" stroke-width="3.5" stroke-linecap="round"/>
+  <text x="108" y="54" fill="#0F172A" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="34" font-weight="700">pdfsurgeon</text>
+  <text x="108" y="76" fill="#475569" font-family="system-ui,-apple-system,sans-serif" font-size="13">Pure-Rust surgical PDF engine for humans &amp; AI agents</text>
+</svg>

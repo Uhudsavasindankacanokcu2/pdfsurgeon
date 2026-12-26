@@ -1,0 +1,11 @@
+name: Bug report
+description: Report a PDF parsing, redaction, AcroForm, or diff issue
+labels: ["bug"]
+body:
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: Command run, pdfsurgeon version, and expected vs actual behavior.
+    validations:
+      required: true

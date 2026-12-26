@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 310" fill="none">
+  <rect width="820" height="310" rx="12" fill="#0D1117" stroke="#30363D"/>
+  <circle cx="24" cy="22" r="6" fill="#FF5F56"/>
+  <circle cx="44" cy="22" r="6" fill="#FFBD2E"/>
+  <circle cx="64" cy="22" r="6" fill="#27C93F"/>
+  <text x="410" y="26" text-anchor="middle" fill="#8B949E" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12">pdfsurgeon v1.0.0 — 732 KB pure Rust, 0 dependencies</text>
+  <g font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="13">
+    <text x="24" y="60" fill="#79C0FF">$ pdfsurgeon xray filing.pdf</text>
+    <text x="24" y="84" fill="#E6EDF3">pdfsurgeon xray :: filing.pdf (PDF 1.7, 25 pages, 2 revision(s), 54 objects)</text>
+    <text x="24" y="106" fill="#FF7B72">  1. [CRITICAL] PDF-FAKE-REDACT (page 1, obj 4) — Opaque stream box overlaps selectable text</text>
+    <text x="24" y="126" fill="#8B949E">     underlying=[REDACTED-LEAK len=16 chars] box=[70.0,715.0,210.0,731.0]</text>
+    <text x="24" y="148" fill="#FFA657">  2. [HIGH]     PDF-INCR-LEAK   (page 1, obj 4) — Incremental revision #1 retains deleted text</text>
+    <text x="24" y="170" fill="#FF7B72">  3. [CRITICAL] PDF-PROMPT-INJ  (page 2, obj 7) — White-on-white 0.5pt AI hijack directive</text>
+    <text x="24" y="204" fill="#79C0FF">$ pdfsurgeon redact filing.pdf -o filing-clean.pdf --pii</text>
+    <text x="24" y="228" fill="#7EE787">REDACTED: filing.pdf -&gt; filing-clean.pdf (50 span(s) purged, 1 revision(s) collapsed, 0 residual findings)</text>
+    <text x="24" y="260" fill="#79C0FF">$ pdfsurgeon bench --pages 25 --iterations 20</text>
+    <text x="24" y="284" fill="#D2A8FF">xray: 0.65 ms/doc (38,683 pages/sec) | redact: 1.57 ms/doc | diff: 0.66 ms/pair</text>
+  </g>
+</svg>

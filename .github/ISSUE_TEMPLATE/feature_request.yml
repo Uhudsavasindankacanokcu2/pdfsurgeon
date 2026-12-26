@@ -1,0 +1,11 @@
+name: Feature request
+description: Propose a new deterministic PDF inspection, redaction, or workflow feature
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Problem and proposed behavior
+      description: Explain the concrete PDF workflow and why zero-dependency deterministic handling helps.
+    validations:
+      required: true

@@ -1,0 +1,5 @@
+- id: pdfsurgeon-xray
+  name: pdfsurgeon PDF forensic and redaction audit
+  entry: pdfsurgeon xray --fail-on high
+  language: system
+  types: [pdf]
