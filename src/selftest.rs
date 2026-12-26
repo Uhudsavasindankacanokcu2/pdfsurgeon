@@ -513,7 +513,7 @@ pub fn run_self_tests() -> Result<usize, String> {
         tiff.extend_from_slice(&42u16.to_le_bytes());
         tiff.extend_from_slice(&8u32.to_le_bytes()); // IFD0 offset
         tiff.extend_from_slice(&2u16.to_le_bytes()); // 2 entries
-        // Entry 1: Make (0x010F)
+                                                     // Entry 1: Make (0x010F)
         tiff.extend_from_slice(&0x010fu16.to_le_bytes());
         tiff.extend_from_slice(&2u16.to_le_bytes());
         tiff.extend_from_slice(&6u32.to_le_bytes());

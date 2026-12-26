@@ -505,7 +505,11 @@ fn check_jpeg_exif_leaks(doc: &PdfDocument, findings: &mut Vec<Finding>) {
         if let Some((has_gps, tags)) = inspect_jpeg_exif(data) {
             findings.push(Finding {
                 rule_id: "PDF-EXIF-GPS".to_string(),
-                severity: if has_gps { Severity::High } else { Severity::Medium },
+                severity: if has_gps {
+                    Severity::High
+                } else {
+                    Severity::Medium
+                },
                 page: 0,
                 obj_id,
                 message: if has_gps {
