@@ -1,0 +1,9 @@
+{
+  "name": "pdfsurgeon",
+  "version": "1.0.0",
+  "description": "Pure-Rust surgical PDF engine for humans and AI agents.",
+  "author": {
+    "name": "Berkan Sal",
+    "url": "https://github.com/Uhudsavasindankacanokcu2"
+  }
+}

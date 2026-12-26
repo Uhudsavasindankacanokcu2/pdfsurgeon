@@ -1,0 +1,6 @@
+{
+  "name": "pdfsurgeon",
+  "version": "1.0.0",
+  "description": "Pure-Rust surgical PDF engine for humans and AI agents.",
+  "contextFileName": "rules/AGENTS.md"
+}

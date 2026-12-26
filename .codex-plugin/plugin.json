@@ -1,0 +1,29 @@
+{
+  "name": "pdfsurgeon",
+  "version": "1.0.0",
+  "description": "Pure-Rust surgical PDF engine for humans and AI agents.",
+  "author": {
+    "name": "Berkan Sal",
+    "url": "https://github.com/Uhudsavasindankacanokcu2"
+  },
+  "homepage": "https://github.com/Uhudsavasindankacanokcu2/pdfsurgeon",
+  "repository": "https://github.com/Uhudsavasindankacanokcu2/pdfsurgeon",
+  "license": "MIT",
+  "keywords": ["pdf", "redaction", "forensics", "acroform", "diff", "rust", "mcp", "ai-agents"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "PDFSurgeon",
+    "shortDescription": "Zero-dependency Rust surgical PDF engine for humans and AI agents",
+    "longDescription": "Audit fake black-box redactions and %%EOF incremental leaks, scrub invisible prompt injections, fill AcroForms, diff contracts across page reflows, and cryptographically purge redacted glyphs in milliseconds.",
+    "developerName": "Berkan Sal",
+    "category": "Productivity",
+    "capabilities": ["Skills", "MCP Server"],
+    "websiteURL": "https://github.com/Uhudsavasindankacanokcu2/pdfsurgeon",
+    "defaultPrompt": [
+      "Run pdfsurgeon xray on this PDF to check for fake redactions, hidden revisions, and invisible prompt injections.",
+      "Diff these two contract PDF versions across page reflows and highlight obligation shifts."
+    ],
+    "brandColor": "#e11d48",
+    "logo": "./assets/logo.svg"
+  }
+}

@@ -1,0 +1,10 @@
+---
+description: Audit, scrub, fill, diff, and truly redact PDFs offline with pdfsurgeon
+alwaysApply: false
+---
+
+# pdfsurgeon workflow
+
+1. Before ingesting an untrusted PDF into an AI workflow, run `pdfsurgeon xray <file.pdf>` to catch invisible prompt injections (`PDF-PROMPT-INJ`), active scripts (`PDF-ACTIVE-EXEC`), and fake redactions (`PDF-FAKE-REDACT`).
+2. Before publishing sensitive PDFs, redact glyphs at the stream level with `pdfsurgeon redact <in.pdf> -o <out.pdf> --pii` and confirm `0` residual findings.
+3. Compare contract revisions across page reflows with `pdfsurgeon diff <old.pdf> <new.pdf>`.
