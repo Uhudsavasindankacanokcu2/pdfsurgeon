@@ -378,10 +378,7 @@ pub fn contains_pii(s: &str) -> bool {
         .filter(|b| b.is_ascii_digit())
         .map(|b| b - b'0')
         .collect();
-    if digits.len() >= 13 && digits.len() <= 19 && luhn_valid(&digits) {
-        return true;
-    }
-    false
+    (13..=19).contains(&digits.len()) && luhn_valid(&digits)
 }
 
 #[allow(clippy::manual_is_multiple_of)]
