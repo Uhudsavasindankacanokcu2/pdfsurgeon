@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.1.0 - 2026-12-27
+
+- Added `PDF-EXIF-GPS` rule in `src/xray.rs` inspecting embedded `/DCTDecode` JPEG streams for EXIF APP1 (`0xFFE1`), little/big-endian TIFF IFD0 camera tags (`Make`, `Model`, `Software`, `DateTime`), `GPSInfoIFD` (`0x8825`), XMP APP1, and JPEG COM comments.
+- Extended `pdfsurgeon scrub` (`src/redact.rs`) to losslessly remove JPEG `APP1` and `COM` segments without re-encoding image scan data (Closes #2).
+- Added self-test `t15` (`15/15` passing).
+
 ## v1.0.0 — 2026-12-27
 
 - Clean-room RFC 1950/1951 `zlib`/`DEFLATE` codec, `ASCIIHexDecode`, `ASCII85Decode`, and PNG Predictor unfiltering with zero external crates.

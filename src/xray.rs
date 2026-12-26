@@ -5,6 +5,7 @@
 //! 4. PDF-ACTIVE-EXEC : JavaScript, OpenAction, Launch, SubmitForm, deceptive URI links
 //! 5. PDF-SIG-SHADOW  : Signature /ByteRange not covering full file or post-sig incremental edits
 //! 6. PDF-META-LEAK   : Local filesystem paths, usernames, or tracking fingerprints in Info/XMP
+//! 7. PDF-EXIF-GPS    : Embedded JPEG (/DCTDecode) EXIF camera metadata & GPS geolocation tags
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -77,6 +78,7 @@ pub fn run_xray(doc: &PdfDocument, reveal: bool) -> XrayReport {
     check_active_content(doc, &pages, &mut findings);
     check_signature_shadow(doc, &mut findings);
     check_metadata_leaks(doc, &mut findings);
+    check_jpeg_exif_leaks(doc, &mut findings);
 
     XrayReport {
         version: doc.version.clone(),
@@ -481,6 +483,150 @@ fn check_metadata_leaks(doc: &PdfDocument, findings: &mut Vec<Finding>) {
                 message: format!("{} leaks local filesystem path or internal hostname", label),
                 detail: format!("snippet={}", truncate(&val, 96)),
             });
+        }
+    }
+}
+
+/// Inspect embedded `/DCTDecode` JPEG image streams for EXIF APP1 (`0xFFE1`), GPS IFD (`0x8825`),
+/// camera Make/Model/DateTime tags, XMP APP1, or JPEG COM (`0xFFFE`) metadata.
+fn check_jpeg_exif_leaks(doc: &PdfDocument, findings: &mut Vec<Finding>) {
+    for (&obj_id, val) in &doc.objects {
+        let PdfVal::Stream { dict, data } = val else {
+            continue;
+        };
+        let is_dct = match dict.get("Filter") {
+            Some(PdfVal::Name(n)) => n == "DCTDecode",
+            Some(PdfVal::Array(arr)) => arr.iter().any(|v| v.as_name() == Some("DCTDecode")),
+            _ => false,
+        };
+        if !is_dct && !data.starts_with(&[0xff, 0xd8]) {
+            continue;
+        }
+        if let Some((has_gps, tags)) = inspect_jpeg_exif(data) {
+            findings.push(Finding {
+                rule_id: "PDF-EXIF-GPS".to_string(),
+                severity: if has_gps { Severity::High } else { Severity::Medium },
+                page: 0,
+                obj_id,
+                message: if has_gps {
+                    format!(
+                        "Embedded JPEG image (obj {}) contains EXIF GPS geolocation metadata",
+                        obj_id
+                    )
+                } else {
+                    format!(
+                        "Embedded JPEG image (obj {}) retains EXIF/XMP/COM metadata",
+                        obj_id
+                    )
+                },
+                detail: format!("tags={}", tags.join(",")),
+            });
+        }
+    }
+}
+
+pub fn inspect_jpeg_exif(data: &[u8]) -> Option<(bool, Vec<String>)> {
+    if data.len() < 4 || data[0] != 0xff || data[1] != 0xd8 {
+        return None;
+    }
+    let mut pos = 2usize;
+    let mut tags = Vec::new();
+    let mut has_gps = false;
+
+    while pos + 2 <= data.len() {
+        while pos < data.len() && data[pos] == 0xff {
+            pos += 1;
+        }
+        if pos >= data.len() {
+            break;
+        }
+        let marker = data[pos];
+        pos += 1;
+        // Stop at Start of Scan (0xDA) or End of Image (0xD9)
+        if marker == 0xda || marker == 0xd9 {
+            break;
+        }
+        if marker == 0x01 || (0xd0..=0xd8).contains(&marker) {
+            continue;
+        }
+        if pos + 2 > data.len() {
+            break;
+        }
+        let seg_len = u16::from_be_bytes([data[pos], data[pos + 1]]) as usize;
+        if seg_len < 2 || pos + seg_len > data.len() {
+            break;
+        }
+        let payload = &data[pos + 2..pos + seg_len];
+        if marker == 0xe1 {
+            if let Some(tiff) = payload.strip_prefix(b"Exif\0\0") {
+                tags.push("EXIF".to_string());
+                parse_tiff_ifd0(tiff, &mut has_gps, &mut tags);
+            } else if payload.starts_with(b"http://ns.adobe.com/xap/") {
+                tags.push("XMP-APP1".to_string());
+            }
+        } else if marker == 0xfe && !payload.is_empty() {
+            tags.push("JPEG-COM".to_string());
+        }
+        pos += seg_len;
+    }
+
+    if tags.is_empty() {
+        None
+    } else {
+        Some((has_gps, tags))
+    }
+}
+
+fn parse_tiff_ifd0(tiff: &[u8], has_gps: &mut bool, tags: &mut Vec<String>) {
+    if tiff.len() < 8 {
+        return;
+    }
+    let le = match &tiff[0..2] {
+        b"II" => true,
+        b"MM" => false,
+        _ => return,
+    };
+    let read_u16 = |off: usize| -> Option<u16> {
+        let b = tiff.get(off..off + 2)?;
+        Some(if le {
+            u16::from_le_bytes([b[0], b[1]])
+        } else {
+            u16::from_be_bytes([b[0], b[1]])
+        })
+    };
+    let read_u32 = |off: usize| -> Option<u32> {
+        let b = tiff.get(off..off + 4)?;
+        Some(if le {
+            u32::from_le_bytes([b[0], b[1], b[2], b[3]])
+        } else {
+            u32::from_be_bytes([b[0], b[1], b[2], b[3]])
+        })
+    };
+    if read_u16(2) != Some(42) {
+        return;
+    }
+    let Some(ifd0) = read_u32(4).map(|v| v as usize) else {
+        return;
+    };
+    let Some(count) = read_u16(ifd0).map(|v| v as usize) else {
+        return;
+    };
+    for i in 0..count.min(128) {
+        let entry = ifd0 + 2 + i * 12;
+        let Some(tag) = read_u16(entry) else {
+            break;
+        };
+        match tag {
+            0x010f => tags.push("Make".to_string()),
+            0x0110 => tags.push("Model".to_string()),
+            0x0131 => tags.push("Software".to_string()),
+            0x0132 => tags.push("DateTime".to_string()),
+            0x8769 => tags.push("ExifIFD".to_string()),
+            0x8825 => {
+                *has_gps = true;
+                tags.push("GPSInfoIFD".to_string());
+            }
+            _ => {}
         }
     }
 }

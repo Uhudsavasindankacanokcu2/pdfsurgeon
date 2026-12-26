@@ -257,7 +257,7 @@ pub fn scrub_pdf(doc: &PdfDocument) -> Result<RedactSummary, PdfError> {
         }
     }
 
-    // 2. Strip active execution keys and metadata from all dictionaries
+    // 2. Strip active execution keys and metadata from all dictionaries, and losslessly scrub JPEG APP1/COM EXIF
     let dangerous = [
         "JS",
         "JavaScript",
@@ -277,6 +277,20 @@ pub fn scrub_pdf(doc: &PdfDocument) -> Result<RedactSummary, PdfError> {
                 }
             }
         }
+        if let PdfVal::Stream { dict, data } = val {
+            let is_dct = match dict.get("Filter") {
+                Some(PdfVal::Name(n)) => n == "DCTDecode",
+                Some(PdfVal::Array(arr)) => arr.iter().any(|v| v.as_name() == Some("DCTDecode")),
+                _ => false,
+            };
+            if is_dct || data.starts_with(&[0xff, 0xd8]) {
+                if let Some((cleaned, removed)) = strip_jpeg_metadata(data) {
+                    *data = cleaned;
+                    dict.insert("Length".to_string(), PdfVal::Int(data.len() as i64));
+                    scrubbed_ops += removed;
+                }
+            }
+        }
     }
 
     let output_bytes = write_clean_pdf(&objects, root_id, None, true);
@@ -290,6 +304,65 @@ pub fn scrub_pdf(doc: &PdfDocument) -> Result<RedactSummary, PdfError> {
         output_bytes,
         residual_findings: xray.findings.len(),
     })
+}
+
+/// Losslessly strip JPEG APP1 (0xFFE1 EXIF/XMP) and COM (0xFFFE) segments without touching scan data.
+pub fn strip_jpeg_metadata(data: &[u8]) -> Option<(Vec<u8>, usize)> {
+    if data.len() < 4 || data[0] != 0xff || data[1] != 0xd8 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(data.len());
+    out.extend_from_slice(&[0xff, 0xd8]);
+    let mut pos = 2usize;
+    let mut removed = 0usize;
+
+    while pos < data.len() {
+        if data[pos] != 0xff {
+            out.extend_from_slice(&data[pos..]);
+            break;
+        }
+        let marker_start = pos;
+        while pos < data.len() && data[pos] == 0xff {
+            pos += 1;
+        }
+        if pos >= data.len() {
+            out.extend_from_slice(&data[marker_start..]);
+            break;
+        }
+        let marker = data[pos];
+        pos += 1;
+        if marker == 0xda || marker == 0xd9 {
+            // Preserve SOS scan data & EOI verbatim
+            out.extend_from_slice(&data[marker_start..]);
+            break;
+        }
+        if marker == 0x01 || (0xd0..=0xd8).contains(&marker) {
+            out.extend_from_slice(&[0xff, marker]);
+            continue;
+        }
+        if pos + 2 > data.len() {
+            out.extend_from_slice(&data[marker_start..]);
+            break;
+        }
+        let seg_len = u16::from_be_bytes([data[pos], data[pos + 1]]) as usize;
+        if seg_len < 2 || pos + seg_len > data.len() {
+            out.extend_from_slice(&data[marker_start..]);
+            break;
+        }
+        if marker == 0xe1 || marker == 0xfe {
+            removed += 1;
+        } else {
+            out.extend_from_slice(&[0xff, marker]);
+            out.extend_from_slice(&data[pos..pos + seg_len]);
+        }
+        pos += seg_len;
+    }
+
+    if removed > 0 {
+        Some((out, removed))
+    } else {
+        None
+    }
 }
 
 fn append_black_box_ops(ops: &mut Vec<ContentOp>, r: &Rect) {

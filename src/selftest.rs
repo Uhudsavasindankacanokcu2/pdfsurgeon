@@ -505,6 +505,98 @@ pub fn run_self_tests() -> Result<usize, String> {
         passed += 1;
     }
 
+    // 15. Embedded JPEG /DCTDecode EXIF + GPS IFD (0x8825) detection & lossless APP1 scrub
+    {
+        // Build minimal JPEG: SOI + APP1 Exif (LE TIFF with Make 0x010F + GPSInfoIFD 0x8825) + SOS + EOI
+        let mut tiff = Vec::new();
+        tiff.extend_from_slice(b"II");
+        tiff.extend_from_slice(&42u16.to_le_bytes());
+        tiff.extend_from_slice(&8u32.to_le_bytes()); // IFD0 offset
+        tiff.extend_from_slice(&2u16.to_le_bytes()); // 2 entries
+        // Entry 1: Make (0x010F)
+        tiff.extend_from_slice(&0x010fu16.to_le_bytes());
+        tiff.extend_from_slice(&2u16.to_le_bytes());
+        tiff.extend_from_slice(&6u32.to_le_bytes());
+        tiff.extend_from_slice(&0u32.to_le_bytes());
+        // Entry 2: GPSInfoIFD (0x8825)
+        tiff.extend_from_slice(&0x8825u16.to_le_bytes());
+        tiff.extend_from_slice(&4u16.to_le_bytes());
+        tiff.extend_from_slice(&1u32.to_le_bytes());
+        tiff.extend_from_slice(&64u32.to_le_bytes());
+
+        let mut app1_payload = Vec::from(&b"Exif\0\0"[..]);
+        app1_payload.extend_from_slice(&tiff);
+        let seg_len = (app1_payload.len() + 2) as u16;
+
+        let mut jpeg = vec![0xff, 0xd8, 0xff, 0xe1];
+        jpeg.extend_from_slice(&seg_len.to_be_bytes());
+        jpeg.extend_from_slice(&app1_payload);
+        jpeg.extend_from_slice(&[0xff, 0xda, 0x00, 0x04, 0x00, 0x00, 0xaa, 0xbb, 0xff, 0xd9]);
+
+        let mut objects: BTreeMap<u32, PdfVal> = BTreeMap::new();
+        let mut cat = BTreeMap::new();
+        cat.insert("Type".to_string(), PdfVal::Name("Catalog".to_string()));
+        cat.insert("Pages".to_string(), PdfVal::Ref(2, 0));
+        objects.insert(1, PdfVal::Dict(cat));
+
+        let mut pages = BTreeMap::new();
+        pages.insert("Type".to_string(), PdfVal::Name("Pages".to_string()));
+        pages.insert("Count".to_string(), PdfVal::Int(1));
+        pages.insert("Kids".to_string(), PdfVal::Array(vec![PdfVal::Ref(3, 0)]));
+        objects.insert(2, PdfVal::Dict(pages));
+
+        let mut xobjs = BTreeMap::new();
+        xobjs.insert("Im1".to_string(), PdfVal::Ref(4, 0));
+        let mut res = BTreeMap::new();
+        res.insert("XObject".to_string(), PdfVal::Dict(xobjs));
+        let mut page = BTreeMap::new();
+        page.insert("Type".to_string(), PdfVal::Name("Page".to_string()));
+        page.insert("Parent".to_string(), PdfVal::Ref(2, 0));
+        page.insert("Resources".to_string(), PdfVal::Dict(res));
+        page.insert(
+            "MediaBox".to_string(),
+            PdfVal::Array(vec![
+                PdfVal::Int(0),
+                PdfVal::Int(0),
+                PdfVal::Int(612),
+                PdfVal::Int(792),
+            ]),
+        );
+        objects.insert(3, PdfVal::Dict(page));
+
+        let mut img_dict = BTreeMap::new();
+        img_dict.insert("Type".to_string(), PdfVal::Name("XObject".to_string()));
+        img_dict.insert("Subtype".to_string(), PdfVal::Name("Image".to_string()));
+        img_dict.insert("Filter".to_string(), PdfVal::Name("DCTDecode".to_string()));
+        img_dict.insert("Length".to_string(), PdfVal::Int(jpeg.len() as i64));
+        objects.insert(
+            4,
+            PdfVal::Stream {
+                dict: img_dict,
+                data: jpeg,
+            },
+        );
+
+        let pdf_bytes = write_clean_pdf(&objects, 1, None, false);
+        let doc = PdfDocument::parse(&pdf_bytes).map_err(|e| e.to_string())?;
+        let rep = run_xray(&doc, false);
+        if !rep
+            .findings
+            .iter()
+            .any(|f| f.rule_id == "PDF-EXIF-GPS" && f.detail.contains("GPSInfoIFD"))
+        {
+            return Err("t15 failed to detect embedded JPEG EXIF GPS metadata".to_string());
+        }
+        let scrubbed = scrub_pdf(&doc).map_err(|e| e.to_string())?;
+        if scrubbed.residual_findings != 0 {
+            return Err(format!(
+                "t15 scrub left {} residual EXIF findings",
+                scrubbed.residual_findings
+            ));
+        }
+        passed += 1;
+    }
+
     Ok(passed)
 }
 
@@ -585,6 +677,6 @@ mod tests {
     #[test]
     fn all_self_tests_pass() {
         let n = run_self_tests().expect("self tests should pass");
-        assert_eq!(n, 14);
+        assert_eq!(n, 15);
     }
 }

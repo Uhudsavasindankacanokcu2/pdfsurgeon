@@ -1,8 +1,8 @@
 [package]
 name = "pdfsurgeon"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
-description = "Pure-Rust surgical PDF engine for humans and AI agents: audit fake black-box redactions and hidden revisions, scrub invisible prompt injections, fill AcroForms, diff contracts across page reflows, and truly redact PDFs"
+description = "Inspect PDF revision history, strip hidden text/EXIF/JS, fill AcroForms, diff revisions, and scrub glyph streams in Rust"
 license = "MIT"
 repository = "https://github.com/Uhudsavasindankacanokcu2/pdfsurgeon"
 

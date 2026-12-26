@@ -15,9 +15,9 @@
 
 # pdfsurgeon
 
-A **732 KB pure-Rust surgical PDF engine** with **zero external dependencies** for humans, CI pipelines, and AI agents.
+A standalone pure-Rust PDF binary with zero external crates.
 
-Most PDF tools either lock basic editing behind a heavy desktop subscription or only scrape one-way text. `pdfsurgeon` parses and rewrites PDF 1.4–1.7 object graphs, FlateDecode streams, `/ToUnicode` CMaps, AcroForms, and multi-revision `%%EOF` histories directly offline in sub-millisecond time.
+Most PDF tools either require a desktop suite or only scrape one-way text. `pdfsurgeon` parses and rewrites PDF 1.4-1.7 object graphs, FlateDecode streams, `/ToUnicode` CMaps, AcroForms, embedded JPEG EXIF segments, and multi-revision `%%EOF` histories locally.
 
 <p align="center">
   <img alt="pdfsurgeon terminal demo" src="assets/terminal.svg" width="800" />
@@ -28,7 +28,7 @@ Most PDF tools either lock basic editing behind a heavy desktop subscription or 
 - **Catch fake black-box redactions (`PDF-FAKE-REDACT`):** Detects opaque rectangles painted over still-selectable text glyphs and tells you which object leaks underlying characters (`--reveal` for authorized forensic recovery).
 - **Expose hidden `%%EOF` incremental saves (`PDF-INCR-LEAK`):** Reconstructs earlier PDF revisions still embedded inside a file and flags deleted text that remains recoverable.
 - **Stop invisible AI prompt injections (`PDF-PROMPT-INJ`):** Flags `3 Tr` invisible text, `<1pt` microscopic glyphs, white-on-white text, off-page text outside `MediaBox`, and Unicode Bidi/Tag smuggling — and strips them cleanly with `scrub`.
-- **Audit active scripts & signature shadow attacks (`PDF-ACTIVE-EXEC`, `PDF-SIG-SHADOW`, `PDF-META-LEAK`):** Flags `/JS`, `/OpenAction`, `/Launch`, deceptive `/URI` domains, unsigned trailing bytes past `/ByteRange`, and leaked local paths in `/Info` or XMP.
+- **Audit active scripts, signature shadows, metadata & JPEG EXIF (`PDF-ACTIVE-EXEC`, `PDF-SIG-SHADOW`, `PDF-META-LEAK`, `PDF-EXIF-GPS`):** Flags `/JS`, `/OpenAction`, `/Launch`, deceptive `/URI` domains, unsigned trailing bytes past `/ByteRange`, leaked paths in `/Info`/XMP, and embedded `/DCTDecode` JPEG camera/GPS EXIF tags (losslessly stripped by `scrub`).
 - **Physically redact (`redact`):** Deletes matching glyph bytes from decompressed content streams, collapses incremental history into a single clean revision, scrubs metadata, and self-verifies `0` residual leaks.
 - **Fill & flatten AcroForms (`forms`, `fill`):** Exports every form field as JSON, populates values with generated `/AP` appearance streams, and optionally flattens them into page content.
 - **Diff revised contracts across page reflows (`diff`):** Normalizes repeating headers/footers and page numbers, runs word-level diffing, flags `FINANCIAL-CHANGE`, `NUMERIC-CHANGE`, `MODAL-OBLIGATION-SHIFT`, and new trap clauses (`ARBITRATION`, `INDEMNIFY`, `NON-COMPETE`), and writes an offline HTML redline report.
