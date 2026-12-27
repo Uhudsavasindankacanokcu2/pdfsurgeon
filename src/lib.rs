@@ -5,5 +5,6 @@ pub mod mcp;
 pub mod pdf;
 pub mod redact;
 pub mod selftest;
+pub mod verify;
 pub mod xray;
 pub mod zlib;

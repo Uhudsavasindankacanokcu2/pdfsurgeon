@@ -1,8 +1,8 @@
 [package]
 name = "pdfsurgeon"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2021"
-description = "Inspect PDF revision history, strip hidden text/EXIF/JS, fill AcroForms, diff revisions, and scrub glyph streams in Rust"
+description = "Inspect PDF revision history, verify PKCS#7/X.509 signatures, strip hidden text/EXIF/JS, fill AcroForms, diff revisions, and scrub glyph streams in Rust"
 license = "MIT"
 repository = "https://github.com/Uhudsavasindankacanokcu2/pdfsurgeon"
 

@@ -10,6 +10,7 @@ use pdfsurgeon::mcp::run_mcp_server;
 use pdfsurgeon::pdf::PdfDocument;
 use pdfsurgeon::redact::{redact_pdf, scrub_pdf, RedactOptions};
 use pdfsurgeon::selftest::{run_bench, run_self_tests};
+use pdfsurgeon::verify::{format_verify_json, format_verify_text, verify_signatures};
 use pdfsurgeon::xray::{
     format_xray_github, format_xray_json, format_xray_sarif, format_xray_text, json_escape,
     run_xray, Severity,
@@ -26,6 +27,7 @@ USAGE:
   pdfsurgeon forms <file.pdf> [--format text|json]
   pdfsurgeon fill <in.pdf> -o <out.pdf> [--data fields.json] [--set key=value]... [--flatten]
   pdfsurgeon diff <old.pdf> <new.pdf> [--format text|json] [--html report.html]
+  pdfsurgeon verify <file.pdf> [--format text|json] [--fail-on-invalid]
   pdfsurgeon extract <file.pdf> [--format markdown|json]
   pdfsurgeon mcp
   pdfsurgeon test
@@ -48,6 +50,7 @@ fn main() {
         "forms" => cmd_forms(&args[1..]),
         "fill" => cmd_fill(&args[1..]),
         "diff" => cmd_diff(&args[1..]),
+        "verify" => cmd_verify(&args[1..]),
         "extract" => cmd_extract(&args[1..]),
         "mcp" => match run_mcp_server() {
             Ok(()) => 0,
@@ -627,6 +630,56 @@ fn cmd_extract(args: &[String]) -> i32 {
         );
     } else {
         println!("{}", pages_to_markdown(&pages));
+    }
+    0
+}
+
+fn cmd_verify(args: &[String]) -> i32 {
+    let mut path = String::new();
+    let mut format = "text".to_string();
+    let mut fail_on_invalid = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--format" if i + 1 < args.len() => {
+                i += 1;
+                format = args[i].clone();
+            }
+            "--json" => format = "json".to_string(),
+            "--fail-on-invalid" => fail_on_invalid = true,
+            s if !s.starts_with('-') && path.is_empty() => path = s.to_string(),
+            other => {
+                eprintln!("unexpected argument: {}", other);
+                return 2;
+            }
+        }
+        i += 1;
+    }
+    if path.is_empty() {
+        eprintln!("usage: pdfsurgeon verify <file.pdf> [--format text|json] [--fail-on-invalid]");
+        return 2;
+    }
+    let bytes = match fs::read(&path) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("cannot read {}: {}", path, e);
+            return 1;
+        }
+    };
+    let doc = match PdfDocument::parse(&bytes) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("cannot parse {}: {}", path, e);
+            return 1;
+        }
+    };
+    let rep = verify_signatures(&doc);
+    match format.as_str() {
+        "json" => print!("{}", format_verify_json(&path, &rep)),
+        _ => print!("{}", format_verify_text(&path, &rep)),
+    }
+    if fail_on_invalid && !rep.all_valid {
+        return 1;
     }
     0
 }

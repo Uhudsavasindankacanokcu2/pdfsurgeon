@@ -8,6 +8,9 @@ use crate::diff::{diff_pdfs, format_diff_html};
 use crate::forms::{fill_forms, inspect_forms};
 use crate::pdf::{write_clean_pdf, PdfDocument, PdfVal};
 use crate::redact::{redact_pdf, scrub_pdf, RedactOptions};
+use crate::verify::{
+    encode_der_tlv, hex_encode, mod_pow_be, sha256, sha384, sha512, verify_signatures,
+};
 use crate::xray::{format_xray_sarif, run_xray};
 use crate::zlib::{
     decode_ascii85, decode_ascii_hex, unfilter_png_predictor, zlib_compress, zlib_decompress,
@@ -597,7 +600,340 @@ pub fn run_self_tests() -> Result<usize, String> {
         passed += 1;
     }
 
+    // 16. NIST FIPS 180-4 SHA-256, SHA-384, and SHA-512 vectors
+    {
+        if hex_encode(&sha256(b"abc"))
+            != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        {
+            return Err("t16 SHA-256('abc') mismatch".to_string());
+        }
+        if hex_encode(&sha384(b"abc"))
+            != "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7"
+        {
+            return Err("t16 SHA-384('abc') mismatch".to_string());
+        }
+        if hex_encode(&sha512(b"abc"))
+            != "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f"
+        {
+            return Err("t16 SHA-512('abc') mismatch".to_string());
+        }
+        passed += 1;
+    }
+
+    // 17-20. Real RSA PKCS#7 /ByteRange cryptographic signature verification, tampering, and shadow edits
+    {
+        let signed_pdf = build_rsa_signed_test_pdf();
+        // 17. Valid signature passes both /ByteRange SHA-256 digest and RSA PKCS#1 v1.5 verification
+        {
+            let doc = PdfDocument::parse(&signed_pdf).map_err(|e| e.to_string())?;
+            let rep = verify_signatures(&doc);
+            if !rep.all_valid || rep.signatures.len() != 1 {
+                return Err(format!(
+                    "t17 expected valid signature, got all_valid={} sigs={:?}",
+                    rep.all_valid, rep.signatures
+                ));
+            }
+            let s = &rep.signatures[0];
+            if !s.digest_valid
+                || s.crypto_sig_valid != Some(true)
+                || !s.covers_whole_file
+                || s.cert.as_ref().map(|c| c.subject_cn.as_str()) != Some("Test Signer")
+            {
+                return Err(format!("t17 unexpected sig result: {:?}", s));
+            }
+            passed += 1;
+        }
+        // 18. Flip 1 byte inside signed /ByteRange -> digest_valid must fail
+        {
+            let mut tampered = signed_pdf.clone();
+            if let Some(pos) = tampered.windows(8).position(|w| w == b"Approved") {
+                tampered[pos] = b'X';
+            }
+            let doc = PdfDocument::parse(&tampered).map_err(|e| e.to_string())?;
+            let rep = verify_signatures(&doc);
+            if rep.all_valid || rep.signatures[0].digest_valid {
+                return Err("t18 failed to detect tampered /ByteRange byte".to_string());
+            }
+            passed += 1;
+        }
+        // 19. Flip 1 byte inside RSA signature octets -> digest valid, crypto_sig_valid must fail
+        {
+            let mut bad_sig = signed_pdf.clone();
+            let marker = b"/Contents <";
+            let start = bad_sig
+                .windows(marker.len())
+                .position(|w| w == marker)
+                .ok_or("t19 missing /Contents")?
+                + marker.len();
+            let end = bad_sig[start..]
+                .iter()
+                .position(|&b| b == b'>')
+                .ok_or("t19 unterminated /Contents")?
+                + start;
+            // Flip a byte inside the trailing 64-byte RSA signature OCTET STRING (well before trailing zero pad)
+            let last_nz = bad_sig[start..end]
+                .iter()
+                .rposition(|&b| b != b'0')
+                .ok_or("t19 empty /Contents")?;
+            let flip_idx = start + last_nz.saturating_sub(6);
+            bad_sig[flip_idx] = if bad_sig[flip_idx] == b'a' {
+                b'b'
+            } else {
+                b'a'
+            };
+            let doc = PdfDocument::parse(&bad_sig).map_err(|e| e.to_string())?;
+            let rep = verify_signatures(&doc);
+            if rep.all_valid
+                || !rep.signatures[0].digest_valid
+                || rep.signatures[0].crypto_sig_valid != Some(false)
+            {
+                return Err(format!(
+                    "t19 expected digest_valid=true and crypto_sig_valid=Some(false), got {:?}",
+                    rep.signatures[0]
+                ));
+            }
+            passed += 1;
+        }
+        // 20. Append unsigned incremental shadow bytes after /ByteRange -> covers_whole_file=false
+        {
+            let mut shadow = signed_pdf.clone();
+            shadow.extend_from_slice(b"\n% unsigned incremental shadow modification\n%%EOF\n");
+            let doc = PdfDocument::parse(&shadow).map_err(|e| e.to_string())?;
+            let rep = verify_signatures(&doc);
+            if rep.all_valid
+                || rep.signatures[0].covers_whole_file
+                || rep.signatures[0].unsigned_trailing_bytes == 0
+            {
+                return Err(format!(
+                    "t20 expected shadow warning, got {:?}",
+                    rep.signatures[0]
+                ));
+            }
+            passed += 1;
+        }
+    }
+
     Ok(passed)
+}
+
+fn hex_decode_const(s: &str) -> Vec<u8> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    for pair in bytes.chunks_exact(2) {
+        let hi = (pair[0] as char).to_digit(16).unwrap_or(0) as u8;
+        let lo = (pair[1] as char).to_digit(16).unwrap_or(0) as u8;
+        out.push((hi << 4) | lo);
+    }
+    out
+}
+
+fn der_int(bytes: &[u8]) -> Vec<u8> {
+    let mut trimmed = bytes;
+    while trimmed.len() > 1 && trimmed[0] == 0 {
+        trimmed = &trimmed[1..];
+    }
+    let mut v = Vec::with_capacity(trimmed.len() + 1);
+    if trimmed[0] & 0x80 != 0 {
+        v.push(0x00);
+    }
+    v.extend_from_slice(trimmed);
+    encode_der_tlv(0x02, &v)
+}
+
+fn build_rsa_signed_test_pdf() -> Vec<u8> {
+    // Deterministic 511-bit test RSA keypair: p = 2^255 - 19, q = 2^256 - 189, e = 65537
+    let n = hex_decode_const(
+        "7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff8e8000000000000000000000000000000000000000000000000000000000000e07",
+    );
+    let d = hex_decode_const(
+        "67bd984267bd984267bd984267bd984267bd984267bd984267bd984267bd97e53366cc993366cc993366cc993366cc993366cc993366cc993366cc993366d8a1",
+    );
+    let e = vec![0x01, 0x00, 0x01];
+
+    // Build synthetic PDF template with fixed-width /ByteRange and /Contents hex placeholder
+    let hex_slot_chars = 1600usize;
+    let br_placeholder = "00000000 00000000 00000000 00000000";
+    let head = format!(
+        "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n\
+4 0 obj\n<< /Length 42 >>\nstream\nBT /F1 12 Tf 72 720 Td (Approved Doc) Tj ET\nendstream\nendobj\n\
+5 0 obj\n<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /Name (Test Signer) /ByteRange [{}] /Contents <",
+        br_placeholder
+    );
+    let tail = "> >>\nendobj\ntrailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n";
+
+    let mut pdf = Vec::new();
+    pdf.extend_from_slice(head.as_bytes());
+    let contents_open_lt = pdf.len() - 1; // index of '<'
+    pdf.extend(std::iter::repeat_n(b'0', hex_slot_chars));
+    let contents_close_gt = pdf.len(); // index of '>'
+    pdf.extend_from_slice(tail.as_bytes());
+
+    let off0 = 0usize;
+    let len0 = contents_open_lt;
+    let off1 = contents_close_gt + 1;
+    let len1 = pdf.len() - off1;
+    let br_real = format!("{:08} {:08} {:08} {:08}", off0, len0, off1, len1);
+    let br_pos = pdf
+        .windows(br_placeholder.len())
+        .position(|w| w == br_placeholder.as_bytes())
+        .expect("br placeholder");
+    pdf[br_pos..br_pos + br_real.len()].copy_from_slice(br_real.as_bytes());
+
+    // Compute SHA-256 digest over the exact ByteRange slices
+    let mut signed_range = Vec::with_capacity(len0 + len1);
+    signed_range.extend_from_slice(&pdf[off0..off0 + len0]);
+    signed_range.extend_from_slice(&pdf[off1..off1 + len1]);
+    let pdf_digest = sha256(&signed_range);
+
+    // Build minimal DER X.509 certificate carrying (n, e) and Subject CN=Test Signer
+    let sha256_alg_id = encode_der_tlv(
+        0x30,
+        &[
+            0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00,
+        ],
+    );
+    let rsa_alg_id = encode_der_tlv(
+        0x30,
+        &[
+            0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00,
+        ],
+    );
+    let cn_ava = encode_der_tlv(
+        0x30,
+        &[
+            encode_der_tlv(0x06, &[0x55, 0x04, 0x03]),
+            encode_der_tlv(0x0c, b"Test Signer"),
+        ]
+        .concat(),
+    );
+    let name_seq = encode_der_tlv(0x30, &encode_der_tlv(0x31, &cn_ava));
+    let validity = encode_der_tlv(
+        0x30,
+        &[
+            encode_der_tlv(0x17, b"260101000000Z"),
+            encode_der_tlv(0x17, b"300101000000Z"),
+        ]
+        .concat(),
+    );
+    let rsa_pub_seq = encode_der_tlv(0x30, &[der_int(&n), der_int(&e)].concat());
+    let mut bit_str = vec![0x00];
+    bit_str.extend_from_slice(&rsa_pub_seq);
+    let spki = encode_der_tlv(
+        0x30,
+        &[rsa_alg_id.clone(), encode_der_tlv(0x03, &bit_str)].concat(),
+    );
+    let tbs = encode_der_tlv(
+        0x30,
+        &[
+            encode_der_tlv(0xa0, &der_int(&[0x02])),
+            der_int(&[0x01, 0x23, 0x45]),
+            rsa_alg_id.clone(),
+            name_seq.clone(),
+            validity,
+            name_seq.clone(),
+            spki,
+        ]
+        .concat(),
+    );
+    let cert = encode_der_tlv(
+        0x30,
+        &[tbs, rsa_alg_id.clone(), encode_der_tlv(0x03, &[0x00, 0x01])].concat(),
+    );
+
+    // Build signedAttrs (messageDigest + signingTime), sign DER(SET OF signedAttrs) with RSA PKCS#1 v1.5
+    let md_attr = encode_der_tlv(
+        0x30,
+        &[
+            encode_der_tlv(
+                0x06,
+                &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x04],
+            ),
+            encode_der_tlv(0x31, &encode_der_tlv(0x04, &pdf_digest)),
+        ]
+        .concat(),
+    );
+    let st_attr = encode_der_tlv(
+        0x30,
+        &[
+            encode_der_tlv(
+                0x06,
+                &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x05],
+            ),
+            encode_der_tlv(0x31, &encode_der_tlv(0x17, b"261227120000Z")),
+        ]
+        .concat(),
+    );
+    let sa_inner = [md_attr, st_attr].concat();
+    let sa_hash = sha256(&encode_der_tlv(0x31, &sa_inner));
+
+    // PKCS#1 v1.5 EMSA block (64 bytes): 0x00 0x01 0xff*10 0x00 || DigestInfo(SHA-256) || sa_hash
+    let di_prefix: [u8; 19] = [
+        0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01,
+        0x05, 0x00, 0x04, 0x20,
+    ];
+    let mut em = Vec::with_capacity(n.len());
+    em.push(0x00);
+    em.push(0x01);
+    em.extend(std::iter::repeat_n(
+        0xff,
+        n.len() - 3 - di_prefix.len() - sa_hash.len(),
+    ));
+    em.push(0x00);
+    em.extend_from_slice(&di_prefix);
+    em.extend_from_slice(&sa_hash);
+    let rsa_sig = mod_pow_be(&em, &d, &n);
+
+    // Assemble CMS SignedData -> ContentInfo
+    let sid = encode_der_tlv(0x30, &[name_seq, der_int(&[0x01, 0x23, 0x45])].concat());
+    let signer_info = encode_der_tlv(
+        0x30,
+        &[
+            der_int(&[0x01]),
+            sid,
+            sha256_alg_id.clone(),
+            encode_der_tlv(0xa0, &sa_inner),
+            rsa_alg_id,
+            encode_der_tlv(0x04, &rsa_sig),
+        ]
+        .concat(),
+    );
+    let encap_ci = encode_der_tlv(
+        0x30,
+        &encode_der_tlv(
+            0x06,
+            &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x01],
+        ),
+    );
+    let signed_data = encode_der_tlv(
+        0x30,
+        &[
+            der_int(&[0x01]),
+            encode_der_tlv(0x31, &sha256_alg_id),
+            encap_ci,
+            encode_der_tlv(0xa0, &cert),
+            encode_der_tlv(0x31, &signer_info),
+        ]
+        .concat(),
+    );
+    let content_info = encode_der_tlv(
+        0x30,
+        &[
+            encode_der_tlv(
+                0x06,
+                &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02],
+            ),
+            encode_der_tlv(0xa0, &signed_data),
+        ]
+        .concat(),
+    );
+
+    let cms_hex = hex_encode(&content_info);
+    assert!(cms_hex.len() <= hex_slot_chars);
+    pdf[contents_open_lt + 1..contents_open_lt + 1 + cms_hex.len()]
+        .copy_from_slice(cms_hex.as_bytes());
+    pdf
 }
 
 pub fn run_bench(pages: usize, iterations: usize) -> Result<String, String> {
@@ -677,6 +1013,6 @@ mod tests {
     #[test]
     fn all_self_tests_pass() {
         let n = run_self_tests().expect("self tests should pass");
-        assert_eq!(n, 15);
+        assert_eq!(n, 20);
     }
 }

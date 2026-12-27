@@ -1,6 +1,6 @@
 {
   "name": "pdfsurgeon",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Pure-Rust surgical PDF engine for humans and AI agents: audit fake redactions & hidden revisions, scrub prompt injections, fill AcroForms, diff contracts, and truly redact PDFs.",
   "logo": "assets/logo.svg"
 }

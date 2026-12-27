@@ -8,6 +8,7 @@ use crate::diff::{diff_pdfs, format_diff_json};
 use crate::forms::{fill_forms, format_forms_json, inspect_forms};
 use crate::pdf::PdfDocument;
 use crate::redact::{redact_pdf, scrub_pdf, RedactOptions};
+use crate::verify::{format_verify_json, verify_signatures};
 use crate::xray::{format_xray_json, json_escape, run_xray};
 
 pub fn run_mcp_server() -> io::Result<()> {
@@ -77,7 +78,8 @@ fn tools_manifest() -> &'static str {
         "{\"name\":\"pdfsurgeon_fill\",\"description\":\"Fill AcroForm fields in a PDF and write a clean output PDF with generated appearance streams.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"output\":{\"type\":\"string\"},\"field\":{\"type\":\"string\"},\"value\":{\"type\":\"string\"},\"flatten\":{\"type\":\"boolean\"}},\"required\":[\"path\",\"output\",\"field\",\"value\"]}},",
         "{\"name\":\"pdfsurgeon_redact\",\"description\":\"Physically purge matching text or PII from PDF content streams, collapse %%EOF history, strip metadata, and self-verify zero leaks.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"output\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"},\"pii\":{\"type\":\"boolean\"}},\"required\":[\"path\",\"output\"]}},",
         "{\"name\":\"pdfsurgeon_scrub\",\"description\":\"Scrub invisible prompt-injection text, active scripts, metadata, and incremental history from a PDF while preserving visible content.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"output\":{\"type\":\"string\"}},\"required\":[\"path\",\"output\"]}},",
-        "{\"name\":\"pdfsurgeon_diff\",\"description\":\"Diff two PDF versions across page reflows and flag financial, numeric, and modal obligation shifts.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"old_path\":{\"type\":\"string\"},\"new_path\":{\"type\":\"string\"}},\"required\":[\"old_path\",\"new_path\"]}}"
+        "{\"name\":\"pdfsurgeon_diff\",\"description\":\"Diff two PDF versions across page reflows and flag financial, numeric, and modal obligation shifts.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"old_path\":{\"type\":\"string\"},\"new_path\":{\"type\":\"string\"}},\"required\":[\"old_path\",\"new_path\"]}},",
+        "{\"name\":\"pdfsurgeon_verify\",\"description\":\"Verify PDF PKCS#7/CMS digital signatures, /ByteRange SHA-256/384/512 digest integrity, RSA cryptographic signature math, X.509 signer details, and unsigned trailing shadow bytes.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}}"
     )
 }
 
@@ -178,6 +180,13 @@ fn dispatch_tool(name: &str, raw_json: &str) -> Result<String, String> {
             let new_doc = PdfDocument::parse(&new_b).map_err(|e| e.to_string())?;
             let rep = diff_pdfs(&old_doc, &new_doc);
             Ok(format_diff_json(&old_path, &new_path, &rep))
+        }
+        "pdfsurgeon_verify" => {
+            let path = extract_json_str(raw_json, "path").ok_or("missing path")?;
+            let bytes = std::fs::read(&path).map_err(|e| format!("read {}: {}", path, e))?;
+            let doc = PdfDocument::parse(&bytes).map_err(|e| e.to_string())?;
+            let rep = verify_signatures(&doc);
+            Ok(format_verify_json(&path, &rep))
         }
         other => Err(format!("unknown tool: {}", other)),
     }

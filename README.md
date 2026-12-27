@@ -31,6 +31,7 @@ Most PDF tools either require a desktop suite or only scrape one-way text. `pdfs
 - **Audit active scripts, signature shadows, metadata & JPEG EXIF (`PDF-ACTIVE-EXEC`, `PDF-SIG-SHADOW`, `PDF-META-LEAK`, `PDF-EXIF-GPS`):** Flags `/JS`, `/OpenAction`, `/Launch`, deceptive `/URI` domains, unsigned trailing bytes past `/ByteRange`, leaked paths in `/Info`/XMP, and embedded `/DCTDecode` JPEG camera/GPS EXIF tags (losslessly stripped by `scrub`).
 - **Physically redact (`redact`):** Deletes matching glyph bytes from decompressed content streams, collapses incremental history into a single clean revision, scrubs metadata, and self-verifies `0` residual leaks.
 - **Fill & flatten AcroForms (`forms`, `fill`):** Exports every form field as JSON, populates values with generated `/AP` appearance streams, and optionally flattens them into page content.
+- **Verify PKCS#7/CMS digital signatures (`verify`):** Clean-room FIPS 180-4 SHA-256/384/512 + ASN.1 DER CMS/X.509 parser + big-uint RSA PKCS#1 v1.5 signature verification over PDF `/ByteRange` slices, flagging tampered bytes and unsigned trailing shadow edits with zero external crypto crates.
 - **Diff revised contracts across page reflows (`diff`):** Normalizes repeating headers/footers and page numbers, runs word-level diffing, flags `FINANCIAL-CHANGE`, `NUMERIC-CHANGE`, `MODAL-OBLIGATION-SHIFT`, and new trap clauses (`ARBITRATION`, `INDEMNIFY`, `NON-COMPETE`), and writes an offline HTML redline report.
 
 ## Benchmarks
@@ -77,16 +78,19 @@ pdfsurgeon fill application.pdf -o filled.pdf --set full_name="Ada Lovelace" --f
 # 5. Diff two contract versions across page reflows
 pdfsurgeon diff contract-v1.pdf contract-v2.pdf --html redline.html
 
-# 6. Extract visible reading-order Markdown (ignoring invisible glyphs)
+# 6. Verify PKCS#7 / X.509 digital signatures & /ByteRange digest integrity
+pdfsurgeon verify signed-contract.pdf --fail-on-invalid
+
+# 7. Extract visible reading-order Markdown (ignoring invisible glyphs)
 pdfsurgeon extract report.pdf --format markdown
 
-# 7. Run built-in 14-case adversarial self-test suite
+# 8. Run built-in 20-case adversarial & cryptographic self-test suite
 pdfsurgeon test
 ```
 
 ## AI Agent Integration (MCP + Multi-Host Skills)
 
-Run as a stdio JSON-RPC 2.0 MCP server (`pdfsurgeon mcp`) exposing `pdfsurgeon_xray`, `pdfsurgeon_extract`, `pdfsurgeon_forms`, `pdfsurgeon_fill`, `pdfsurgeon_redact`, `pdfsurgeon_scrub`, and `pdfsurgeon_diff`:
+Run as a stdio JSON-RPC 2.0 MCP server (`pdfsurgeon mcp`) exposing `pdfsurgeon_xray`, `pdfsurgeon_extract`, `pdfsurgeon_forms`, `pdfsurgeon_fill`, `pdfsurgeon_redact`, `pdfsurgeon_scrub`, `pdfsurgeon_diff`, and `pdfsurgeon_verify`:
 
 ```json
 {
