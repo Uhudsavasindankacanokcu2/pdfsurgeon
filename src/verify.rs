@@ -1130,9 +1130,9 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
     msg.extend_from_slice(&bit_len.to_be_bytes());
 
     let mut w = [0u32; 64];
-    for chunk in msg.chunks_exact(64) {
-        for (i, word) in chunk.chunks_exact(4).enumerate() {
-            w[i] = u32::from_be_bytes([word[0], word[1], word[2], word[3]]);
+    for chunk in msg.as_chunks::<64>().0 {
+        for (i, word) in chunk.as_chunks::<4>().0.iter().enumerate() {
+            w[i] = u32::from_be_bytes(*word);
         }
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
@@ -1274,11 +1274,9 @@ fn sha512_core(data: &[u8], mut h: [u64; 8]) -> [u64; 8] {
     msg.extend_from_slice(&bit_len.to_be_bytes());
 
     let mut w = [0u64; 80];
-    for chunk in msg.chunks_exact(128) {
-        for (i, word) in chunk.chunks_exact(8).enumerate() {
-            w[i] = u64::from_be_bytes([
-                word[0], word[1], word[2], word[3], word[4], word[5], word[6], word[7],
-            ]);
+    for chunk in msg.as_chunks::<128>().0 {
+        for (i, word) in chunk.as_chunks::<8>().0.iter().enumerate() {
+            w[i] = u64::from_be_bytes(*word);
         }
         for i in 16..80 {
             let s0 = w[i - 15].rotate_right(1) ^ w[i - 15].rotate_right(8) ^ (w[i - 15] >> 7);
